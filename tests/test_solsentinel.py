@@ -1,0 +1,153 @@
+"""Unit, MCP JSON-RPC, and HTTP tests for SolSentinel."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import unittest
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from solsentinel.app import SolSentinelApp, make_handler
+from solsentinel.config import Settings
+from solsentinel.mcp_server import handle_mcp_jsonrpc
+from solsentinel.store import SentinelStore
+
+
+class _FakeTools:
+    def coingecko_trending_pools(self, limit: int = 5):
+        return [
+            {
+                "symbol": "BONK",
+                "pool_name": "BONK / USDC",
+                "pool_address": "Pool111111111111111111111111111111111111111",
+                "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+                "dex": "meteora",
+                "price_usd": 0.000018,
+                "tvl_usd": 1_500_000.0,
+                "volume_24h_usd": 6_000_000.0,
+                "vol_to_tvl": 4.0,
+                "price_change_24h_pct": 12.5,
+                "txns_24h": 4200,
+                "fetched_at_utc": "2026-12-10T00:00:00+00:00",
+            },
+            {
+                "symbol": "THIN",
+                "pool_name": "THIN / SOL",
+                "pool_address": "Pool222222222222222222222222222222222222222",
+                "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+                "dex": "raydium",
+                "price_usd": 0.42,
+                "tvl_usd": 12_000.0,
+                "volume_24h_usd": 250_000.0,
+                "vol_to_tvl": 20.8,
+                "price_change_24h_pct": 85.0,
+                "txns_24h": 900,
+                "fetched_at_utc": "2026-12-10T00:00:00+00:00",
+            },
+        ][:limit]
+
+    def coingecko_token_snapshot(self, mint: str):
+        return {
+            "mint": mint,
+            "symbol": "BONK",
+            "name": "Bonk",
+            "price_usd": 0.00002,
+            "volume_24h_usd": 5_000_000.0,
+            "total_reserve_in_usd": 2_000_000.0,
+            "decimals": 5,
+            "top_pool": {"address": "Pool1", "name": "BONK/USDC", "dex": "meteora", "tvl_usd": 1_500_000.0, "volume_24h_usd": 4_000_000.0},
+            "pools": [],
+            "fetched_at_utc": "2026-12-10T00:00:00+00:00",
+        }
+
+    def solana_rpc_mint_audit(self, mint: str):
+        return {
+            "verified": True,
+            "program": "spl-token",
+            "mint_authority_active": False,
+            "freeze_authority_active": False,
+            "extensions": [],
+            "risk_flags": [],
+        }
+
+    def solana_rpc_wallet_holdings(self, wallet: str):
+        return [
+            {"mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "ui_amount": 500_000_000.0, "decimals": 5, "raw_amount": "50000000000000", "program": "spl-token"}
+        ]
+
+    def jupiter_exit_quote(self, mint: str, raw_amount: str, paper_usd: float):
+        return {
+            "quoted": True,
+            "realizable_usd": round(paper_usd * 0.985, 2),
+            "haircut_pct": 1.5,
+            "price_impact_pct": 1.4,
+            "route_venues": ["Meteora DLMM"],
+        }
+
+
+class SolSentinelTests(unittest.TestCase):
+    def test_patrol_token_wallet_and_mcp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "test.db"
+            settings = Settings("127.0.0.1", 0, "", "demo", "https://api.mainnet-beta.solana.com", 300, False, db)
+            app = SolSentinelApp(settings, tools=_FakeTools(), store=SentinelStore(db))
+
+            patrol = app.engine.run_patrol_cycle(max_pools=2)
+            self.assertEqual(patrol["pools_scanned"], 2)
+            self.assertEqual(patrol["alerts"][0]["action"], "WATCH_MOMENTUM")
+            self.assertEqual(patrol["alerts"][1]["action"], "FLAG_THIN_LIQUIDITY")
+            self.assertEqual(app.store.stats()["total_cycles"], 1)
+
+            dd = app.engine.investigate_token("DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263")
+            self.assertEqual(dd["recommended_action"], "CLEARED_FOR_ALLOCATION")
+            self.assertEqual(len(dd["citations"]), 4)
+
+            wa = app.engine.audit_wallet("2AQdpHJ2JpcEgPiATUXjQxA8QmafFegfQwSLWSprPicm")
+            self.assertEqual(wa["paper_value_usd"], 10000.0)
+            self.assertEqual(wa["realizable_value_usd"], 9850.0)
+
+            mcp_list = handle_mcp_jsonrpc(app.engine, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+            self.assertEqual(len(mcp_list["result"]["tools"]), 3)
+
+            mcp_call = handle_mcp_jsonrpc(
+                app.engine,
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "solana_token_due_diligence", "arguments": {"mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"}},
+                },
+            )
+            self.assertIn("CLEARED_FOR_ALLOCATION", mcp_call["result"]["content"][0]["text"])
+
+    def test_http_endpoints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "http.db"
+            settings = Settings("127.0.0.1", 0, "", "demo", "https://api.mainnet-beta.solana.com", 300, False, db)
+            app = SolSentinelApp(settings, tools=_FakeTools(), store=SentinelStore(db))
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health") as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(json.loads(r.read())["service"], "SolSentinel")
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/mcp",
+                    data=json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/list"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(len(json.loads(r.read())["result"]["tools"]), 3)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()
