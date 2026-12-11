@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>SolSentinel — 24/7 Autonomous Solana Agent &amp; MCP Server</title>
+  <title>SolSentinel — 24/7 Autonomous Solana Agent &amp; MCP</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -11,11 +11,10 @@
     <div class="brand">
       <div class="brand-dot"></div>
       <div class="brand-title">SolSentinel</div>
-      <span class="brand-tag">24/7 Autonomous Agent · MCP</span>
+      <span class="brand-tag">Autonomous Agent · MCP</span>
     </div>
     <div class="top-right">
-      <span id="daemonStatus" class="daemon-pill">PATROL ACTIVE · 0 Cycles</span>
-      <button id="runPatrolBtn" class="btn btn-primary">Run Patrol Cycle Now</button>
+      <span id="daemonStatus" class="daemon-pill">PATROL ACTIVE</span>
       <button id="phantomBtn" class="btn btn-cyan">Connect Phantom</button>
     </div>
   </header>
@@ -23,105 +22,90 @@
   <main class="container">
     <div id="errorBanner" class="error-banner"></div>
 
-    <section class="card">
-      <div class="card-head">
-        <div>
-          <h2 class="card-title">Autonomous Agent Mission Control (Zero-Hallucination Grounded Engine)</h2>
-          <div class="card-sub">Every agent decision executes live CoinGecko Onchain, Solana Mainnet RPC &amp; Jupiter tools with verifiable evidence citations.</div>
-        </div>
-      </div>
-
-      <div class="mission-bar">
-        <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)">1-Click Missions:</span>
+    <section class="mission-strip">
+      <div class="mission-pills">
+        <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);margin-right:2px;">Missions:</span>
         <button id="mPatrol" class="btn btn-pill btn-primary">🛰️ Patrol Trending Pools</button>
         <button id="mBonk" class="btn btn-pill">🔍 Audit BONK ($10k Exit)</button>
         <button id="mTslax" class="btn btn-pill">🏛️ Audit TSLAx (Token-2022)</button>
-        <button id="mWallet" class="btn btn-pill btn-cyan">🛡️ Audit Demo Solana Wallet</button>
-        <button id="mMcp" class="btn btn-pill">🔌 Test Live MCP JSON-RPC</button>
+        <button id="mWallet" class="btn btn-pill btn-cyan">🛡️ Audit Demo Wallet</button>
       </div>
 
-      <div class="input-row">
-        <input id="mintInput" type="text" placeholder="Paste any Solana token mint for 3-step due diligence…" />
-        <button id="auditMintBtn" class="btn">Audit Token</button>
-        <input id="walletInput" type="text" placeholder="Or paste any Solana wallet to check Paper vs Realizable Exit Value…" />
-        <button id="auditWalletBtn" class="btn btn-cyan">Audit Wallet Exit Liquidity</button>
-      </div>
+      <details class="drawer">
+        <summary>▸ Custom Solana Mint / Wallet Address &amp; Developer MCP Endpoint</summary>
+        <div class="custom-row">
+          <input id="addrInput" type="text" placeholder="Paste any Solana token mint or wallet address…" />
+          <button id="auditMintBtn" class="btn">Audit as Token</button>
+          <button id="auditWalletBtn" class="btn btn-cyan">Audit as Wallet</button>
+          <button id="testMcpBtn" class="btn">Inspect MCP Tools</button>
+        </div>
+        <div id="mcpWrap" style="display:none;">
+          <div id="mcpOut" class="json-box"></div>
+        </div>
+      </details>
     </section>
 
     <section class="grid-2">
-      <div style="display:flex;flex-direction:column;gap:18px;">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 id="missionTitle" class="card-title">Latest Agent Mission Output</h2>
-              <div id="missionSub" class="card-sub">Click a 1-click mission above or wait for the autonomous patrol cycle.</div>
-            </div>
-            <span id="missionVerdict" class="pill pill-action">READY</span>
-          </div>
-
-          <div id="missionKpis" class="kpi-row"></div>
-
-          <div style="margin-bottom:12px;">
-            <strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--indigo)">Grounded Evidence Citations</strong>
-            <div id="citationsBox" class="citation-box" style="margin-top:6px;">No mission run yet.</div>
-          </div>
-
-          <div id="holdingsTableWrap" style="display:none;overflow-x:auto;margin-bottom:12px;">
-            <table>
-              <thead>
-                <tr>
-                  <th>Token</th>
-                  <th>Balance</th>
-                  <th>Paper Value</th>
-                  <th>Realizable Exit</th>
-                  <th>Haircut</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody id="holdingsBody"></tbody>
-            </table>
-          </div>
-
+      <div class="card">
+        <div class="card-head">
           <div>
-            <strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--cyan)">Live Tool Execution Trace</strong>
-            <div id="traceList" class="trace-list" style="margin-top:6px;"></div>
+            <h2 id="missionTitle" class="card-title">Agent Mission Output</h2>
+            <div id="missionSub" class="card-sub">Every verdict is backed by live CoinGecko Onchain, Solana RPC &amp; Jupiter tool calls.</div>
           </div>
+          <span id="missionVerdict" class="pill pill-action">READY</span>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Standard MCP Server (<code>POST /mcp</code> &amp; <code>mcp_stdio.py</code>)</h2>
-              <div class="card-sub">Expose SolSentinel's verified Solana + CoinGecko tools directly to Claude, Cursor, or any MCP client.</div>
-            </div>
-            <button id="testMcpBtn" class="btn" style="font-size:12px;padding:5px 10px;">Query <code>tools/list</code></button>
-          </div>
-          <div id="mcpOut" class="json-box">Click "Query tools/list" or "Test Live MCP JSON-RPC" to inspect the live MCP schema.</div>
+        <div id="missionKpis" class="kpi-row"></div>
+
+        <div id="citationsWrap" style="margin-bottom:12px;display:none;">
+          <div class="section-lbl">Grounded Evidence Citations</div>
+          <div id="citationsBox" class="citation-box"></div>
+        </div>
+
+        <div id="holdingsTableWrap" style="display:none;overflow-x:auto;margin-bottom:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>Balance</th>
+                <th>Paper Value</th>
+                <th>Realizable Exit</th>
+                <th>Haircut</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="holdingsBody"></tbody>
+          </table>
+        </div>
+
+        <div id="traceWrap" style="display:none;">
+          <div class="section-lbl" style="color:var(--cyan);">Tool Execution Trace</div>
+          <div id="traceList" class="trace-list"></div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">24/7 Autonomous Patrol Alert Feed (SQLite)</h2>
-            <div id="patrolSub" class="card-sub">Persistent autonomous pool surveillance alerts backed by raw evidence JSON.</div>
+            <h2 class="card-title">24/7 Autonomous Patrol Feed</h2>
+            <div id="patrolSub" class="card-sub">Background surveillance alerts persisted to SQLite.</div>
           </div>
-          <button id="refreshLogsBtn" class="btn" style="font-size:12px;padding:5px 10px;">Refresh</button>
+          <button id="refreshLogsBtn" class="btn btn-ghost">↻ Refresh</button>
         </div>
         <div id="alertList" class="alert-list">
-          <div style="color:var(--muted);font-size:13px;">Loading autonomous patrol logs…</div>
+          <div style="color:var(--muted);font-size:12.5px;">Loading patrol feed…</div>
         </div>
       </div>
     </section>
 
     <footer class="footer-attr">
       <div>
-        On-chain Solana trending pools &amp; token data provided by
+        Data provided by
         <a href="https://www.coingecko.com/en/api/?utm_source=solsentinel&utm_medium=referral" target="_blank" rel="noopener">CoinGecko API</a>
         · Powered by
         <a href="https://www.geckoterminal.com/?utm_source=solsentinel&utm_medium=referral" target="_blank" rel="noopener">GeckoTerminal</a>
       </div>
-      <div>SolSentinel · Built for Long Tail: AI Agents</div>
+      <div>SolSentinel · MCP JSON-RPC <code>POST /mcp</code> &amp; <code>mcp_stdio.py</code></div>
     </footer>
   </main>
 

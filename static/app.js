@@ -11,9 +11,11 @@
   };
 
   const renderTrace = (trace) => {
+    const list = trace || [];
+    $("traceWrap").style.display = list.length ? "block" : "none";
     const el = $("traceList");
     el.innerHTML = "";
-    (trace || []).forEach((t) => {
+    list.forEach((t) => {
       const div = document.createElement("div");
       div.className = "trace-item";
       div.innerHTML = `
@@ -31,14 +33,14 @@
       const st = data.stats || {};
       $("daemonStatus").textContent = `PATROL ACTIVE · ${st.total_cycles || 0} Cycles · ${st.total_alerts || 0} Alerts`;
       $("patrolSub").textContent = st.last_patrol_utc
-        ? `Last autonomous patrol: ${st.last_patrol_utc.slice(0, 19).replace("T", " ")} UTC`
-        : "Waiting for first autonomous patrol cycle…";
+        ? `Last run: ${st.last_patrol_utc.slice(0, 19).replace("T", " ")} UTC`
+        : "Starting initial autonomous patrol…";
 
       const list = $("alertList");
       list.innerHTML = "";
       const alerts = data.alerts || [];
       if (!alerts.length) {
-        list.innerHTML = `<div style="color:var(--muted);font-size:13px;">No alerts yet — click "Run Patrol Cycle Now" to trigger immediately.</div>`;
+        list.innerHTML = `<div style="color:var(--muted);font-size:12.5px;">No alerts yet — click "Patrol Trending Pools" to run immediately.</div>`;
         return;
       }
       alerts.forEach((a) => {
@@ -47,10 +49,9 @@
         div.innerHTML = `
           <div class="alert-top">
             <div><strong>${a.symbol}</strong> <span class="pill sev-${a.severity}">${a.severity}</span> <span class="pill pill-action">${a.action}</span></div>
-            <span class="num" style="font-size:11px;color:var(--muted)">${a.cycle_id}</span>
+            <span class="num" style="font-size:10.5px;color:var(--muted)">${a.created_at.slice(11, 19)} UTC</span>
           </div>
-          <div style="font-size:12.5px;color:#e2e8f0;margin-bottom:6px;">${a.summary}</div>
-          <div style="font-size:11px;color:var(--muted);font-family:var(--font-mono)">Mint: ${a.mint.slice(0, 10)}…${a.mint.slice(-6)} · ${a.created_at.slice(11, 19)} UTC</div>
+          <div style="font-size:12px;color:#e2e8f0;">${a.summary}</div>
         `;
         list.appendChild(div);
       });
@@ -74,8 +75,9 @@
       $("missionKpis").innerHTML = `
         <div class="kpi"><div class="lbl">Pools Scanned</div><div class="val num">${d.pools_scanned}</div><div class="sub">CoinGecko Trending</div></div>
         <div class="kpi"><div class="lbl">High Risk Flags</div><div class="val num" style="color:var(--red)">${d.alerts.filter(a => a.severity === "HIGH").length}</div><div class="sub">RPC / Thin TVL</div></div>
-        <div class="kpi"><div class="lbl">Execution Time</div><div class="val num" style="color:var(--cyan)">${d.duration_ms} ms</div><div class="sub">End-to-end trace</div></div>
+        <div class="kpi"><div class="lbl">Latency</div><div class="val num" style="color:var(--cyan)">${d.duration_ms} ms</div><div class="sub">Multi-tool cycle</div></div>
       `;
+      $("citationsWrap").style.display = "block";
       $("citationsBox").innerHTML = d.alerts.map((a) => `<div>[${a.action}] ${a.summary}</div>`).join("");
       renderTrace(d.trace);
       await refreshPatrolLogs();
@@ -93,15 +95,16 @@
       const res = await fetch("/api/mission/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mint, exit_test_usd: 10000 }) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Audit failed");
-      $("missionTitle").textContent = `Token Due Diligence — ${d.symbol} (${d.name})`;
-      $("missionSub").textContent = `Recommended Action: ${d.recommended_action} · Confidence: ${d.confidence_pct}%`;
+      $("missionTitle").textContent = `Token Audit — ${d.symbol} (${d.name})`;
+      $("missionSub").textContent = `Action: ${d.recommended_action} · Confidence: ${d.confidence_pct}%`;
       $("missionVerdict").textContent = d.verdict;
       const jup = d.evidence?.jupiter_exit || {};
       $("missionKpis").innerHTML = `
         <div class="kpi"><div class="lbl">Live Price</div><div class="val num">$${Number(d.evidence.token.price_usd).toFixed(6)}</div><div class="sub">CoinGecko Onchain</div></div>
         <div class="kpi"><div class="lbl">$10k Exit Haircut</div><div class="val num" style="color:var(--amber)">${jup.quoted ? jup.haircut_pct + "%" : "N/A"}</div><div class="sub">Live Jupiter Quote</div></div>
-        <div class="kpi"><div class="lbl">Solana RPC Program</div><div class="val num" style="font-size:15px;color:var(--cyan)">${d.evidence.rpc_audit.program}</div><div class="sub">${(d.evidence.rpc_audit.risk_flags || []).length} flags</div></div>
+        <div class="kpi"><div class="lbl">Solana Program</div><div class="val num" style="font-size:15px;color:var(--cyan)">${d.evidence.rpc_audit.program}</div><div class="sub">${(d.evidence.rpc_audit.risk_flags || []).length} risk flags</div></div>
       `;
+      $("citationsWrap").style.display = "block";
       $("citationsBox").innerHTML = (d.citations || []).map((c) => `<div>${c}</div>`).join("");
       renderTrace(d.trace);
     } catch (err) {
@@ -111,23 +114,24 @@
 
   async function auditWallet(wallet) {
     showError("");
-    $("missionTitle").textContent = `Auditing Solana Wallet ${wallet.slice(0, 8)}…`;
+    $("missionTitle").textContent = `Auditing Wallet ${wallet.slice(0, 8)}…`;
     $("missionVerdict").textContent = "AUDITING";
     try {
       const res = await fetch("/api/mission/wallet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wallet }) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Wallet audit failed");
-      $("missionTitle").textContent = `Wallet Exit-Liquidity Guardian (${wallet.slice(0, 6)}…${wallet.slice(-4)})`;
-      $("missionSub").textContent = `Discovered ${d.total_holdings_found} on-chain balances; verified top ${d.evaluated_count} via CoinGecko + Jupiter.`;
+      $("missionTitle").textContent = `Wallet Exit Guardian (${wallet.slice(0, 6)}…${wallet.slice(-4)})`;
+      $("missionSub").textContent = `Found ${d.total_holdings_found} balances; verified top ${d.evaluated_count} via CoinGecko + Jupiter.`;
       $("missionVerdict").textContent = d.verdict;
       $("missionKpis").innerHTML = `
         <div class="kpi"><div class="lbl">Paper Value (MTM)</div><div class="val num">$${Number(d.paper_value_usd).toLocaleString()}</div><div class="sub">Spot × Balance</div></div>
-        <div class="kpi"><div class="lbl">Realizable Exit Value</div><div class="val num" style="color:var(--green)">$${Number(d.realizable_value_usd).toLocaleString()}</div><div class="sub">Live Jupiter Liquidation</div></div>
+        <div class="kpi"><div class="lbl">Realizable Exit</div><div class="val num" style="color:var(--green)">$${Number(d.realizable_value_usd).toLocaleString()}</div><div class="sub">Live Jupiter Quote</div></div>
         <div class="kpi"><div class="lbl">Liquidity Haircut</div><div class="val num" style="color:${d.liquidity_haircut_pct > 5 ? "var(--red)" : "var(--cyan)"}">${d.liquidity_haircut_pct}%</div><div class="sub">${d.traps_detected} illiquid traps</div></div>
       `;
+      $("citationsWrap").style.display = "block";
       $("citationsBox").innerHTML = `
-        <div>[SOL-RPC] Audited wallet ${d.wallet} at ${d.audited_at_utc}</div>
-        <div>[EXIT-REALITY] Paper $${Number(d.paper_value_usd).toLocaleString()} vs Realizable $${Number(d.realizable_value_usd).toLocaleString()} (${d.liquidity_haircut_pct}% liquidation haircut)</div>
+        <div>[SOL-RPC] Audited ${d.wallet} at ${d.audited_at_utc}</div>
+        <div>[EXIT-REALITY] Paper $${Number(d.paper_value_usd).toLocaleString()} vs Realizable $${Number(d.realizable_value_usd).toLocaleString()} (${d.liquidity_haircut_pct}% haircut)</div>
       `;
       const tbody = $("holdingsBody");
       tbody.innerHTML = "";
@@ -158,38 +162,37 @@
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
       });
       const d = await res.json();
+      $("mcpWrap").style.display = "block";
       $("mcpOut").textContent = JSON.stringify(d, null, 2);
     } catch (err) {
       showError(err.message);
     }
   }
 
-  $("runPatrolBtn").addEventListener("click", runPatrol);
   $("mPatrol").addEventListener("click", runPatrol);
   $("mBonk").addEventListener("click", () => auditToken(BONK_MINT));
   $("mTslax").addEventListener("click", () => auditToken(TSLAX_MINT));
   $("mWallet").addEventListener("click", () => auditWallet(DEMO_WALLET));
-  $("mMcp").addEventListener("click", queryMcp);
   $("testMcpBtn").addEventListener("click", queryMcp);
   $("refreshLogsBtn").addEventListener("click", refreshPatrolLogs);
   $("auditMintBtn").addEventListener("click", () => {
-    const m = $("mintInput").value.trim();
-    if (m) auditToken(m);
+    const v = $("addrInput").value.trim();
+    if (v) auditToken(v);
   });
   $("auditWalletBtn").addEventListener("click", () => {
-    const w = $("walletInput").value.trim();
-    if (w) auditWallet(w);
+    const v = $("addrInput").value.trim();
+    if (v) auditWallet(v);
   });
   $("phantomBtn").addEventListener("click", async () => {
     const p = window.solana;
     if (!p || !p.isPhantom) {
-      showError("Phantom wallet not detected in this browser — paste any Solana address or click 'Audit Demo Solana Wallet'.");
+      showError("Phantom not detected — click 'Audit Demo Wallet' or expand Custom Address to paste any Solana wallet.");
       return;
     }
     try {
       const resp = await p.connect();
       const addr = resp.publicKey.toString();
-      $("walletInput").value = addr;
+      $("addrInput").value = addr;
       $("phantomBtn").textContent = `${addr.slice(0, 4)}…${addr.slice(-4)}`;
       await auditWallet(addr);
     } catch (err) {
@@ -197,6 +200,7 @@
     }
   });
 
+  // Boot: load patrol feed and auto-run BONK audit so the dashboard is immediately alive
   refreshPatrolLogs();
-  queryMcp();
+  auditToken(BONK_MINT);
 })();
