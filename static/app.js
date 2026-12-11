@@ -4,6 +4,19 @@
   const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
   const TSLAX_MINT = "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB";
 
+  function switchTab(tabId) {
+    document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabId}`));
+  }
+
+  document.querySelectorAll(".nav-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      switchTab(btn.dataset.tab);
+      if (btn.dataset.tab === "patrol") refreshPatrolLogs();
+      if (btn.dataset.tab === "mcp") queryMcp();
+    });
+  });
+
   const showError = (msg) => {
     const el = $("errorBanner");
     if (!msg) { el.classList.remove("show"); el.textContent = ""; }
@@ -170,6 +183,7 @@
   }
 
   $("mPatrol").addEventListener("click", runPatrol);
+  $("runPatrolTabBtn").addEventListener("click", runPatrol);
   $("mBonk").addEventListener("click", () => auditToken(BONK_MINT));
   $("mTslax").addEventListener("click", () => auditToken(TSLAX_MINT));
   $("mWallet").addEventListener("click", () => auditWallet(DEMO_WALLET));

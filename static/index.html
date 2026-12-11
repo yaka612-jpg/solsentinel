@@ -13,6 +13,11 @@
       <div class="brand-title">SolSentinel</div>
       <span class="brand-tag">Autonomous Agent · MCP</span>
     </div>
+    <nav class="nav-tabs" role="tablist">
+      <button class="nav-tab active" data-tab="missions">1. Agent Missions</button>
+      <button class="nav-tab" data-tab="patrol">2. 24/7 Patrol Feed</button>
+      <button class="nav-tab" data-tab="mcp">3. MCP Server</button>
+    </nav>
     <div class="top-right">
       <span id="daemonStatus" class="daemon-pill">PATROL ACTIVE</span>
       <button id="phantomBtn" class="btn btn-cyan">Connect Phantom</button>
@@ -22,30 +27,27 @@
   <main class="container">
     <div id="errorBanner" class="error-banner"></div>
 
-    <section class="mission-strip">
-      <div class="mission-pills">
-        <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);margin-right:2px;">Missions:</span>
-        <button id="mPatrol" class="btn btn-pill btn-primary">🛰️ Patrol Trending Pools</button>
-        <button id="mBonk" class="btn btn-pill">🔍 Audit BONK ($10k Exit)</button>
-        <button id="mTslax" class="btn btn-pill">🏛️ Audit TSLAx (Token-2022)</button>
-        <button id="mWallet" class="btn btn-pill btn-cyan">🛡️ Audit Demo Wallet</button>
+    <!-- TAB 1: AGENT MISSIONS -->
+    <section id="tab-missions" class="tab-panel active">
+      <div class="mission-strip">
+        <div class="mission-pills">
+          <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);margin-right:2px;">1-Click Missions:</span>
+          <button id="mPatrol" class="btn btn-pill btn-primary">🛰️ Patrol Trending Pools</button>
+          <button id="mBonk" class="btn btn-pill">🔍 Audit BONK ($10k Exit)</button>
+          <button id="mTslax" class="btn btn-pill">🏛️ Audit TSLAx (Token-2022)</button>
+          <button id="mWallet" class="btn btn-pill btn-cyan">🛡️ Audit Demo Wallet</button>
+        </div>
+
+        <details class="drawer">
+          <summary>▸ Custom Solana Token Mint or Wallet Address</summary>
+          <div class="custom-row">
+            <input id="addrInput" type="text" placeholder="Paste any Solana token mint or wallet address…" />
+            <button id="auditMintBtn" class="btn">Audit as Token</button>
+            <button id="auditWalletBtn" class="btn btn-cyan">Audit as Wallet</button>
+          </div>
+        </details>
       </div>
 
-      <details class="drawer">
-        <summary>▸ Custom Solana Mint / Wallet Address &amp; Developer MCP Endpoint</summary>
-        <div class="custom-row">
-          <input id="addrInput" type="text" placeholder="Paste any Solana token mint or wallet address…" />
-          <button id="auditMintBtn" class="btn">Audit as Token</button>
-          <button id="auditWalletBtn" class="btn btn-cyan">Audit as Wallet</button>
-          <button id="testMcpBtn" class="btn">Inspect MCP Tools</button>
-        </div>
-        <div id="mcpWrap" style="display:none;">
-          <div id="mcpOut" class="json-box"></div>
-        </div>
-      </details>
-    </section>
-
-    <section class="grid-2">
       <div class="card">
         <div class="card-head">
           <div>
@@ -57,43 +59,69 @@
 
         <div id="missionKpis" class="kpi-row"></div>
 
-        <div id="citationsWrap" style="margin-bottom:12px;display:none;">
-          <div class="section-lbl">Grounded Evidence Citations</div>
-          <div id="citationsBox" class="citation-box"></div>
-        </div>
+        <div class="grid-2">
+          <div>
+            <div id="citationsWrap" style="margin-bottom:12px;display:none;">
+              <div class="section-lbl">Grounded Evidence Citations</div>
+              <div id="citationsBox" class="citation-box"></div>
+            </div>
 
-        <div id="holdingsTableWrap" style="display:none;overflow-x:auto;margin-bottom:12px;">
-          <table>
-            <thead>
-              <tr>
-                <th>Token</th>
-                <th>Balance</th>
-                <th>Paper Value</th>
-                <th>Realizable Exit</th>
-                <th>Haircut</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody id="holdingsBody"></tbody>
-          </table>
-        </div>
+            <div id="holdingsTableWrap" style="display:none;overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Token</th>
+                    <th>Balance</th>
+                    <th>Paper Value</th>
+                    <th>Realizable Exit</th>
+                    <th>Haircut</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="holdingsBody"></tbody>
+              </table>
+            </div>
+          </div>
 
-        <div id="traceWrap" style="display:none;">
-          <div class="section-lbl" style="color:var(--cyan);">Tool Execution Trace</div>
-          <div id="traceList" class="trace-list"></div>
+          <div id="traceWrap" style="display:none;">
+            <div class="section-lbl" style="color:var(--cyan);">Live Tool Execution Trace</div>
+            <div id="traceList" class="trace-list"></div>
+          </div>
         </div>
       </div>
+    </section>
 
+    <!-- TAB 2: 24/7 PATROL FEED -->
+    <section id="tab-patrol" class="tab-panel">
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">24/7 Autonomous Patrol Feed</h2>
+            <h2 class="card-title">24/7 Autonomous Patrol Alert Feed (SQLite)</h2>
             <div id="patrolSub" class="card-sub">Background surveillance alerts persisted to SQLite.</div>
           </div>
-          <button id="refreshLogsBtn" class="btn btn-ghost">↻ Refresh</button>
+          <div style="display:flex;gap:8px;">
+            <button id="runPatrolTabBtn" class="btn btn-primary">🛰️ Run Patrol Cycle Now</button>
+            <button id="refreshLogsBtn" class="btn">↻ Refresh</button>
+          </div>
         </div>
-        <div id="alertList" class="alert-list">
+        <div id="alertList" class="alert-list" style="max-height:540px;">
           <div style="color:var(--muted);font-size:12.5px;">Loading patrol feed…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MCP SERVER -->
+    <section id="tab-mcp" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Standard MCP Server (<code>POST /mcp</code> &amp; <code>mcp_stdio.py</code>)</h2>
+            <div class="card-sub">Connect Claude Desktop, Cursor, or any MCP client directly to SolSentinel's verified Solana + CoinGecko tools.</div>
+          </div>
+          <button id="testMcpBtn" class="btn btn-primary">Query Live <code>tools/list</code></button>
+        </div>
+        <div id="mcpWrap">
+          <div id="mcpOut" class="json-box" style="max-height:420px;">Loading MCP schema…</div>
         </div>
       </div>
     </section>
@@ -105,7 +133,7 @@
         · Powered by
         <a href="https://www.geckoterminal.com/?utm_source=solsentinel&utm_medium=referral" target="_blank" rel="noopener">GeckoTerminal</a>
       </div>
-      <div>SolSentinel · MCP JSON-RPC <code>POST /mcp</code> &amp; <code>mcp_stdio.py</code></div>
+      <div>SolSentinel · Long Tail: AI Agents</div>
     </footer>
   </main>
 
