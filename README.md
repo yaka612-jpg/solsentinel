@@ -38,3 +38,16 @@ python3 server.py
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+---
+
+## Screenshots
+
+### 1. Autonomous Agent Missions & Zero-Hallucination Tool Execution Trace
+![SolSentinel Agent Missions](docs/screenshots/tab1_missions.png)
+
+### 2. 24/7 Background Patrol Alert Feed (SQLite)
+![SolSentinel 24/7 Patrol Feed](docs/screenshots/tab2_patrol.png)
+
+### 3. Standard MCP JSON-RPC Server (`POST /mcp` & `mcp_stdio.py`)
+![SolSentinel MCP Server](docs/screenshots/tab3_mcp.png)
