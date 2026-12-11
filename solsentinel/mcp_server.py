@@ -10,7 +10,7 @@ from .agent import SolSentinelEngine
 MCP_TOOLS = [
     {
         "name": "solana_patrol_trending",
-        "description": "Autonomously scan trending Solana DEX pools via CoinGecko Onchain API and audit each mint on Solana RPC for authority & thin-liquidity traps.",
+        "description": "Autonomously scan trending Solana DEX pools via CoinGecko Onchain API and audit each mint on Solana RPC for authority, wash-volume & thin-liquidity traps.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -20,7 +20,7 @@ MCP_TOOLS = [
     },
     {
         "name": "solana_token_due_diligence",
-        "description": "Run a 3-step zero-hallucination audit on any Solana token mint (CoinGecko pools + Solana RPC Token-2022 audit + Jupiter exit-liquidity test).",
+        "description": "Run a 4-step zero-hallucination audit on any Solana token mint (CoinGecko pools + wash-trade check + Solana RPC Token-2022 & Top-10 whale concentration + Jupiter exit-liquidity test) returning ALLOW/WARN/BLOCK Swap Guard & SHA-256 attestation.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -41,6 +41,17 @@ MCP_TOOLS = [
             "required": ["wallet"],
         },
     },
+    {
+        "name": "solana_ask_sentinel",
+        "description": "Natural-language autonomous mission router (e.g. 'Can I safely swap $25k into BONK?' or 'Scan trending pools for wash-trade traps') returning zero-hallucination evidence citations and SHA-256 attestation.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string", "description": "Natural-language Solana risk, swap-guard, patrol, or wallet query"}
+            },
+            "required": ["prompt"],
+        },
+    },
 ]
 
 
@@ -55,7 +66,7 @@ def handle_mcp_jsonrpc(engine: SolSentinelEngine, payload: dict[str, Any]) -> di
             "id": req_id,
             "result": {
                 "protocolVersion": "2024-11-05",
-                "serverInfo": {"name": "solsentinel-mcp", "version": "1.0.0"},
+                "serverInfo": {"name": "solsentinel-mcp", "version": "1.1.0"},
                 "capabilities": {"tools": {}},
             },
         }
@@ -76,6 +87,8 @@ def handle_mcp_jsonrpc(engine: SolSentinelEngine, payload: dict[str, Any]) -> di
                 )
             elif name == "solana_wallet_exit_guardian":
                 res = engine.audit_wallet(wallet=str(args.get("wallet", "")))
+            elif name == "solana_ask_sentinel":
+                res = engine.ask_agent(prompt=str(args.get("prompt", "")))
             else:
                 return {
                     "jsonrpc": "2.0",

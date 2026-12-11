@@ -29,16 +29,21 @@
 
     <!-- TAB 1: AGENT MISSIONS -->
     <section id="tab-missions" class="tab-panel active">
-      <div class="mission-strip">
+      <div class="mission-strip" style="flex-direction:column;align-items:stretch;gap:10px;">
+        <div class="nl-bar">
+          <input id="nlPromptInput" type="text" placeholder='Ask SolSentinel (e.g. "Can I safely swap $25k into BONK?" or "Scan trending pools for wash-trade traps")…' />
+          <button id="askAgentBtn" class="btn btn-primary">Ask Agent</button>
+        </div>
+
         <div class="mission-pills">
           <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);margin-right:2px;">1-Click Missions:</span>
           <button id="mPatrol" class="btn btn-pill btn-primary">🛰️ Patrol Trending Pools</button>
-          <button id="mBonk" class="btn btn-pill">🔍 Audit BONK ($10k Exit)</button>
+          <button id="mBonk" class="btn btn-pill">🔍 Audit BONK ($10k)</button>
           <button id="mTslax" class="btn btn-pill">🏛️ Audit TSLAx (Token-2022)</button>
           <button id="mWallet" class="btn btn-pill btn-cyan">🛡️ Audit Demo Wallet</button>
         </div>
 
-        <details class="drawer">
+        <details class="drawer" style="margin-top:0;">
           <summary>▸ Custom Solana Token Mint or Wallet Address</summary>
           <div class="custom-row">
             <input id="addrInput" type="text" placeholder="Paste any Solana token mint or wallet address…" />
@@ -54,15 +59,23 @@
             <h2 id="missionTitle" class="card-title">Agent Mission Output</h2>
             <div id="missionSub" class="card-sub">Every verdict is backed by live CoinGecko Onchain, Solana RPC &amp; Jupiter tool calls.</div>
           </div>
-          <span id="missionVerdict" class="pill pill-action">READY</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span id="swapGuardBadge" class="pill" style="display:none;">SWAP GUARD</span>
+            <span id="missionVerdict" class="pill pill-action">READY</span>
+            <button id="downloadDossierBtn" class="btn" style="display:none;font-size:11.5px;padding:4px 10px;">⬇ Signed Dossier (.md)</button>
+          </div>
         </div>
 
+        <div id="agentReplyBox" class="agent-reply"></div>
         <div id="missionKpis" class="kpi-row"></div>
 
         <div class="grid-2">
           <div>
             <div id="citationsWrap" style="margin-bottom:12px;display:none;">
-              <div class="section-lbl">Grounded Evidence Citations</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="section-lbl">Grounded Evidence Citations</div>
+                <span id="attestHash" class="num" style="font-size:10.5px;color:var(--muted);"></span>
+              </div>
               <div id="citationsBox" class="citation-box"></div>
             </div>
 
@@ -115,8 +128,8 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">Standard MCP Server (<code>POST /mcp</code> &amp; <code>mcp_stdio.py</code>)</h2>
-            <div class="card-sub">Connect Claude Desktop, Cursor, or any MCP client directly to SolSentinel's verified Solana + CoinGecko tools.</div>
+            <h2 class="card-title">Standard MCP Server (<code>POST /mcp</code> &amp; <code>mcp_stdio.py</code>) &amp; Solana Actions</h2>
+            <div class="card-sub">Connect Claude Desktop, Cursor, or any MCP client directly to SolSentinel's 4 verified Solana + CoinGecko tools, or query <code>/actions.json</code>.</div>
           </div>
           <button id="testMcpBtn" class="btn btn-primary">Query Live <code>tools/list</code></button>
         </div>

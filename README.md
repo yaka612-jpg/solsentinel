@@ -7,10 +7,10 @@ Built from scratch for the **Long Tail: AI Agents with CoinGecko Data** track (S
 ---
 
 ## Why SolSentinel?
-1. **Truly Autonomous (Not a Passive Chatbot):** Starts a background patrol daemon on boot that continuously scans CoinGecko Solana trending pools, audits each mint on Solana Mainnet RPC, and logs actionable alerts into SQLite.
-2. **Zero-Hallucination Evidence Chain:** Runs a deterministic multi-step tool-calling state machine (`CoinGecko Onchain → Solana RPC → Jupiter Exit Quote`) where every verdict includes exact `[Citation]` proofs and step-by-step latency traces — works out of the box with **zero external LLM API keys required**.
+1. **Truly Autonomous (Not a Passive Chatbot):** Starts a background patrol daemon on boot that continuously scans CoinGecko Solana trending pools, flags **wash-volume anomalies** (`Vol/TVL` + txn skew), audits each mint on Solana Mainnet RPC, and logs actionable alerts into SQLite.
+2. **Zero-Hallucination Natural-Language Agent & Pre-Swap Price-Guard (`ALLOW / WARN / BLOCK`):** Ask natural-language questions (e.g. *"Can I safely swap $25k into BONK?"*) — runs a deterministic 4-step tool state machine (`CoinGecko Pools & Wash-Trade Check → Solana RPC Mint/Token-2022 Audit → Solana RPC Top-10 Whale Concentration (getTokenLargestAccounts) → Jupiter Exit Quote`), returning exact `[Citation]` proofs and a downloadable **SHA-256 Attested Markdown Dossier**.
 3. **Paper Wealth vs Realizable Exit Guardian:** Discovers a Solana wallet's SOL, SPL & Token-2022 balances via Solana RPC, prices them via CoinGecko, and tests actual USDC liquidation via Jupiter to expose illiquid traps.
-4. **Dual-Mode Standard MCP Server:** Exposes `solana_patrol_trending`, `solana_token_due_diligence`, and `solana_wallet_exit_guardian` via both HTTP `POST /mcp` (JSON-RPC 2.0) and `python3 mcp_stdio.py`.
+4. **Dual-Mode Standard MCP Server & Solana Actions:** Exposes 4 tools (`solana_patrol_trending`, `solana_token_due_diligence`, `solana_wallet_exit_guardian`, `solana_ask_sentinel`) via both HTTP `POST /mcp` (JSON-RPC 2.0) and `python3 mcp_stdio.py`, plus Solana Actions discovery at `/actions.json`.
 
 ---
 

@@ -21,6 +21,27 @@ USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 SPL_TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 
+KNOWN_TOKEN_MINTS: dict[str, str] = {
+    "SOL": "So11111111111111111111111111111111111111112",
+    "USDC": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "BONK": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    "WIF": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "JUP": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    "ORCA": "orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE",
+    "RAY": "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",
+    "PYTH": "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",
+    "BOME": "ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82",
+    "USDY": "A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6",
+    "TSLAX": "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
+    "NVDAX": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+    "SPYX": "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W",
+    "AAPLX": "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
+    "QQQX": "Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ",
+    "GOOGLX": "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN",
+    "AMZNX": "Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg",
+    "GLDX": "Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re",
+}
+
 DEMO_WALLETS = [
     {
         "label": "Jupiter Treasury / Active DeFi Wallet",
@@ -51,6 +72,27 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
         return float(val)
     except (TypeError, ValueError):
         return default
+
+
+def _compute_wash_metrics(vol24: float, tvl: float, buys: int, sells: int) -> dict[str, Any]:
+    txns_24h = buys + sells
+    vol_to_tvl = round(vol24 / tvl, 2) if tvl > 0 else 0.0
+    avg_trade_usd = round(vol24 / max(1, txns_24h), 2) if txns_24h > 0 else 0.0
+    buy_sell_skew_pct = round(abs(buys - sells) / txns_24h * 100.0, 1) if txns_24h > 0 else 0.0
+    wash_trade_flag = bool(
+        (vol_to_tvl >= 15.0 and txns_24h < 250)
+        or (tvl > 0 and txns_24h > 0 and avg_trade_usd > tvl * 0.35)
+        or vol_to_tvl >= 30.0
+    )
+    return {
+        "buys_24h": buys,
+        "sells_24h": sells,
+        "txns_24h": txns_24h,
+        "vol_to_tvl": vol_to_tvl,
+        "avg_trade_usd": avg_trade_usd,
+        "buy_sell_skew_pct": buy_sell_skew_pct,
+        "wash_trade_flag": wash_trade_flag,
+    }
 
 
 class TTLCache:
@@ -115,6 +157,31 @@ class OnchainToolbelt:
                 raise RuntimeError(f"CoinGecko network error: {exc}") from exc
         raise RuntimeError("CoinGecko request failed")
 
+    def resolve_symbol_or_mint(self, query_token: str) -> str | None:
+        raw = query_token.strip()
+        if not raw:
+            return None
+        if is_valid_solana_address(raw):
+            return raw
+        sym = raw.upper().lstrip("$")
+        if sym in KNOWN_TOKEN_MINTS:
+            return KNOWN_TOKEN_MINTS[sym]
+        try:
+            data = self._cg_get("/search/pools", {"query": sym, "network": "solana"})
+            for item in data.get("data", []):
+                base_id = (
+                    item.get("relationships", {})
+                    .get("base_token", {})
+                    .get("data", {})
+                    .get("id", "")
+                )
+                mint = base_id.replace("solana_", "") if base_id.startswith("solana_") else base_id
+                if is_valid_solana_address(mint):
+                    return mint
+        except Exception:
+            pass
+        return None
+
     def coingecko_trending_pools(self, limit: int = 8) -> list[dict[str, Any]]:
         cached = self.cache.get("trending_pools")
         if cached is not None:
@@ -132,6 +199,10 @@ class OnchainToolbelt:
             chg24 = _safe_float(pa.get("price_change_percentage", {}).get("h24"))
             name = pa.get("name", "Unknown Pool")
             sym = name.split("/")[0].strip() if "/" in name else name[:10]
+            h24_tx = pa.get("transactions", {}).get("h24", {}) or {}
+            buys = int(h24_tx.get("buys", 0) or 0)
+            sells = int(h24_tx.get("sells", 0) or 0)
+            wm = _compute_wash_metrics(vol24, tvl, buys, sells)
             out.append(
                 {
                     "symbol": sym,
@@ -142,10 +213,14 @@ class OnchainToolbelt:
                     "price_usd": _safe_float(pa.get("base_token_price_usd")),
                     "tvl_usd": round(tvl, 2),
                     "volume_24h_usd": round(vol24, 2),
-                    "vol_to_tvl": round(vol24 / tvl, 2) if tvl > 0 else 0.0,
+                    "vol_to_tvl": wm["vol_to_tvl"],
                     "price_change_24h_pct": round(chg24, 2),
-                    "txns_24h": int((pa.get("transactions", {}).get("h24", {}) or {}).get("buys", 0))
-                    + int((pa.get("transactions", {}).get("h24", {}) or {}).get("sells", 0)),
+                    "buys_24h": wm["buys_24h"],
+                    "sells_24h": wm["sells_24h"],
+                    "txns_24h": wm["txns_24h"],
+                    "avg_trade_usd": wm["avg_trade_usd"],
+                    "buy_sell_skew_pct": wm["buy_sell_skew_pct"],
+                    "wash_trade_flag": wm["wash_trade_flag"],
                     "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
                 }
             )
@@ -166,6 +241,10 @@ class OnchainToolbelt:
             pa = item.get("attributes", {})
             tvl = _safe_float(pa.get("reserve_in_usd"))
             vol24 = _safe_float(pa.get("volume_usd", {}).get("h24"))
+            h24_tx = pa.get("transactions", {}).get("h24", {}) or {}
+            buys = int(h24_tx.get("buys", 0) or 0)
+            sells = int(h24_tx.get("sells", 0) or 0)
+            wm = _compute_wash_metrics(vol24, tvl, buys, sells)
             pools.append(
                 {
                     "address": pa.get("address", ""),
@@ -173,9 +252,24 @@ class OnchainToolbelt:
                     "dex": item.get("relationships", {}).get("dex", {}).get("data", {}).get("id", "solana"),
                     "tvl_usd": round(tvl, 2),
                     "volume_24h_usd": round(vol24, 2),
+                    **wm,
                 }
             )
         pools.sort(key=lambda p: (1 if p["volume_24h_usd"] >= 500 else 0, p["volume_24h_usd"], p["tvl_usd"]), reverse=True)
+        top_pool = pools[0] if pools else None
+        micro = (
+            {
+                "buys_24h": top_pool["buys_24h"],
+                "sells_24h": top_pool["sells_24h"],
+                "txns_24h": top_pool["txns_24h"],
+                "vol_to_tvl": top_pool["vol_to_tvl"],
+                "avg_trade_usd": top_pool["avg_trade_usd"],
+                "buy_sell_skew_pct": top_pool["buy_sell_skew_pct"],
+                "wash_trade_flag": top_pool["wash_trade_flag"],
+            }
+            if top_pool
+            else _compute_wash_metrics(_safe_float(attrs.get("volume_usd", {}).get("h24")), _safe_float(attrs.get("total_reserve_in_usd")), 0, 0)
+        )
         snap = {
             "mint": mint,
             "symbol": attrs.get("symbol") or mint[:6],
@@ -184,7 +278,8 @@ class OnchainToolbelt:
             "volume_24h_usd": _safe_float(attrs.get("volume_usd", {}).get("h24")),
             "total_reserve_in_usd": _safe_float(attrs.get("total_reserve_in_usd")),
             "decimals": int(attrs.get("decimals") or 6),
-            "top_pool": pools[0] if pools else None,
+            "top_pool": top_pool,
+            "microstructure": micro,
             "pools": pools[:5],
             "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
         }
@@ -254,9 +349,53 @@ class OnchainToolbelt:
                 "error": str(exc),
             }
 
+    def solana_rpc_top_holders(self, mint: str) -> dict[str, Any]:
+        """Inspect Top-1 and Top-10 holder concentration via Solana Mainnet RPC."""
+        if mint == SOL_MINT:
+            return {"verified": True, "top1_pct": 0.0, "top10_pct": 0.0, "holders_sampled": 0}
+        key = f"rpc_holders:{mint}"
+        cached = self.cache.get(key)
+        if cached is not None:
+            return cached
+        try:
+            sup_res = self._rpc_post("getTokenSupply", [mint])
+            sup_val = (sup_res.get("result") or {}).get("value") or {}
+            total_ui = _safe_float(sup_val.get("uiAmount"))
+            if total_ui <= 0:
+                dec = int(sup_val.get("decimals") or 0)
+                total_ui = _safe_float(sup_val.get("amount")) / (10 ** dec) if dec >= 0 else 0.0
+
+            lg_res = self._rpc_post("getTokenLargestAccounts", [mint])
+            accts = (lg_res.get("result") or {}).get("value") or []
+            amounts = []
+            for a in accts[:10]:
+                ui = _safe_float(a.get("uiAmount"))
+                if ui <= 0 and a.get("amount"):
+                    dec = int(a.get("decimals") or 0)
+                    ui = _safe_float(a.get("amount")) / (10 ** dec) if dec >= 0 else 0.0
+                amounts.append(ui)
+
+            top1 = min(100.0, max(0.0, (amounts[0] / total_ui) * 100.0)) if (total_ui > 0 and amounts) else 0.0
+            top10 = min(100.0, max(0.0, (sum(amounts[:10]) / total_ui) * 100.0)) if (total_ui > 0 and amounts) else 0.0
+            out = {
+                "verified": True,
+                "top1_pct": round(top1, 2),
+                "top10_pct": round(top10, 2),
+                "holders_sampled": len(amounts),
+            }
+            self.cache.set(key, out, ttl_sec=600.0)
+            return out
+        except Exception as exc:
+            return {
+                "verified": False,
+                "top1_pct": 0.0,
+                "top10_pct": 0.0,
+                "holders_sampled": 0,
+                "error": str(exc),
+            }
+
     def solana_rpc_wallet_holdings(self, wallet: str) -> list[dict[str, Any]]:
         holdings: list[dict[str, Any]] = []
-        # 1. Native SOL balance
         try:
             bal_res = self._rpc_post("getBalance", [wallet])
             lamports = int((bal_res.get("result") or {}).get("value") or 0)
@@ -273,7 +412,6 @@ class OnchainToolbelt:
         except Exception:
             pass
 
-        # 2. SPL & Token-2022 accounts
         for prog in (SPL_TOKEN_PROGRAM, TOKEN_2022_PROGRAM):
             try:
                 res = self._rpc_post(

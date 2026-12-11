@@ -1,4 +1,4 @@
-"""HTTP router for SolSentinel Web Mission Control & MCP Server."""
+"""HTTP router for SolSentinel Web Mission Control, Solana Actions & MCP Server."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from .agent import SolSentinelEngine
 from .config import BASE_DIR, Settings
 from .mcp_server import MCP_TOOLS, handle_mcp_jsonrpc
 from .store import SentinelStore
-from .tools import DEMO_WALLETS, OnchainToolbelt
+from .tools import DEMO_WALLETS, KNOWN_TOKEN_MINTS, OnchainToolbelt
 
 STATIC_DIR = BASE_DIR / "static"
 
@@ -74,12 +74,14 @@ def make_handler(app: SolSentinelApp):
             self.send_response(HTTPStatus.NO_CONTENT)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Action-Version, X-Blockchain-Ids")
             self.end_headers()
 
         def do_GET(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+            qs = urllib.parse.parse_qs(parsed.query)
+
             if path == "/":
                 self._send_file(STATIC_DIR / "index.html")
                 return
@@ -90,6 +92,37 @@ def make_handler(app: SolSentinelApp):
                     self._send_json(403, {"error": "Forbidden"})
                     return
                 self._send_file(target)
+                return
+            if path == "/actions.json":
+                self._send_json(
+                    200,
+                    {
+                        "rules": [
+                            {"pathPattern": "/api/actions/audit*", "apiPath": "/api/actions/audit*"},
+                        ]
+                    },
+                )
+                return
+            if path == "/api/actions/audit":
+                mint = (qs.get("mint") or [KNOWN_TOKEN_MINTS["BONK"]])[0].strip()
+                try:
+                    dd = app.engine.investigate_token(mint, exit_test_usd=10000.0)
+                    self._send_json(
+                        200,
+                        {
+                            "type": "action",
+                            "icon": "https://www.coingecko.com/favicon.ico",
+                            "title": f"SolSentinel Pre-Swap Guard: {dd['symbol']} [{dd['swap_guard']}]",
+                            "description": (
+                                f"Verdict: {dd['verdict']} | Top-10 Whales: {dd['top10_whales_pct']}% | "
+                                f"Wash Flag: {'YES' if dd['wash_trade_flag'] else 'NO'} | "
+                                f"Attestation: {dd['attestation_sha256'][:12]}"
+                            ),
+                            "label": f"SWAP GUARD: {dd['swap_guard']}",
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
                 return
             if path == "/api/health":
                 self._send_json(
@@ -126,6 +159,20 @@ def make_handler(app: SolSentinelApp):
                     max_pools = min(8, max(1, int(body.get("max_pools", 5))))
                     res = app.engine.run_patrol_cycle(max_pools=max_pools)
                     self._send_json(200, res)
+                except Exception as exc:
+                    self._send_json(502, {"error": str(exc)})
+                return
+
+            if path == "/api/mission/ask":
+                prompt = str(body.get("prompt", "")).strip()
+                if not prompt:
+                    self._send_json(400, {"error": "Prompt is required."})
+                    return
+                try:
+                    res = app.engine.ask_agent(prompt)
+                    self._send_json(200, res)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
                 except Exception as exc:
                     self._send_json(502, {"error": str(exc)})
                 return

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 import threading
 import time
 import uuid
@@ -9,7 +12,32 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .store import SentinelStore
-from .tools import OnchainToolbelt, USDC_MINT, is_valid_solana_address
+from .tools import DEMO_WALLETS, KNOWN_TOKEN_MINTS, OnchainToolbelt, USDC_MINT, is_valid_solana_address
+
+_ADDR_SEARCH_RE = re.compile(r"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b")
+_USD_SIZE_RE = re.compile(
+    r"(?:\$\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*([kKmM])?|\b([0-9][0-9,]*(?:\.[0-9]+)?)\s*([kKmM])\b|\b([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:usd|usdc|dollars?)\b)",
+    re.IGNORECASE,
+)
+
+
+def _parse_usd_size(prompt: str, default: float = 10000.0) -> float:
+    m = _USD_SIZE_RE.search(prompt)
+    if not m:
+        return default
+    raw_num = m.group(1) or m.group(3) or m.group(5)
+    suffix = (m.group(2) or m.group(4) or "").lower()
+    if not raw_num:
+        return default
+    try:
+        val = float(raw_num.replace(",", ""))
+        if suffix == "k":
+            val *= 1_000.0
+        elif suffix == "m":
+            val *= 1_000_000.0
+        return max(100.0, min(250_000.0, val))
+    except ValueError:
+        return default
 
 
 class SolSentinelEngine:
@@ -26,7 +54,6 @@ class SolSentinelEngine:
             return
 
         def _loop() -> None:
-            # Small initial delay so server binds immediately
             if self._stop_evt.wait(2.0):
                 return
             while not self._stop_evt.is_set():
@@ -77,6 +104,7 @@ class SolSentinelEngine:
             tvl = p["tvl_usd"]
             vol = p["volume_24h_usd"]
             v_ratio = p["vol_to_tvl"]
+            txns = int(p.get("txns_24h") or 0)
 
             if "ACTIVE_MINT_AUTHORITY" in flags or "ACTIVE_FREEZE_AUTHORITY" in flags:
                 severity = "HIGH"
@@ -84,6 +112,13 @@ class SolSentinelEngine:
                 summary = (
                     f"{p['symbol']} ({p['dex']}) trending with ${vol:,.0f} 24h vol, "
                     f"but Solana RPC flags {', '.join(flags)}."
+                )
+            elif p.get("wash_trade_flag"):
+                severity = "HIGH"
+                action = "FLAG_WASH_VOLUME"
+                summary = (
+                    f"{p['symbol']} ({p['dex']}) triggered wash-volume anomaly: "
+                    f"{v_ratio}x Vol/TVL across {txns:,} txns (${vol:,.0f} vol on ${tvl:,.0f} TVL)."
                 )
             elif tvl < 50_000 and vol > 100_000:
                 severity = "HIGH"
@@ -130,19 +165,23 @@ class SolSentinelEngine:
         }
 
     def investigate_token(self, mint: str, exit_test_usd: float = 10000.0) -> dict[str, Any]:
-        """Multi-step zero-hallucination due-diligence mission on any Solana mint."""
+        """4-step zero-hallucination due-diligence mission with Swap Guard & SHA-256 attestation."""
         if not is_valid_solana_address(mint):
             raise ValueError("Invalid Solana mint address.")
 
         trace: list[dict[str, Any]] = []
         t1 = time.time()
         snap = self.tools.coingecko_token_snapshot(mint)
+        micro = snap.get("microstructure") or {}
         trace.append(
             {
                 "step": 1,
                 "tool": "coingecko.token_snapshot",
                 "ms": int((time.time() - t1) * 1000),
-                "summary": f"{snap['symbol']} price=${snap['price_usd']:.6f}, 24h Vol=${snap['volume_24h_usd']:,.0f}, Reserve=${snap['total_reserve_in_usd']:,.0f}",
+                "summary": (
+                    f"{snap['symbol']} price=${snap['price_usd']:.6f}, 24h Vol=${snap['volume_24h_usd']:,.0f}, "
+                    f"WashFlag={bool(micro.get('wash_trade_flag'))}"
+                ),
             }
         )
 
@@ -157,17 +196,36 @@ class SolSentinelEngine:
             }
         )
 
-        # Compute raw amount for exit_test_usd
-        price = snap["price_usd"]
-        decimals = snap["decimals"]
-        raw_amt = str(int((exit_test_usd / price) * (10 ** decimals))) if price > 0 else "0"
         t3 = time.time()
-        jup = self.tools.jupiter_exit_quote(mint, raw_amt, exit_test_usd)
+        holders = (
+            self.tools.solana_rpc_top_holders(mint)
+            if hasattr(self.tools, "solana_rpc_top_holders")
+            else {"verified": False, "top1_pct": 0.0, "top10_pct": 0.0, "holders_sampled": 0}
+        )
         trace.append(
             {
                 "step": 3,
-                "tool": "jupiter.exit_quote",
+                "tool": "solana_rpc.top_holders",
                 "ms": int((time.time() - t3) * 1000),
+                "summary": (
+                    f"Top-1={holders.get('top1_pct', 0)}% | Top-10={holders.get('top10_pct', 0)}% "
+                    f"(sampled {holders.get('holders_sampled', 0)} accounts)"
+                    if holders.get("verified")
+                    else "Top-holder RPC lookup unavailable"
+                ),
+            }
+        )
+
+        price = snap["price_usd"]
+        decimals = snap["decimals"]
+        raw_amt = str(int((exit_test_usd / price) * (10 ** decimals))) if price > 0 else "0"
+        t4 = time.time()
+        jup = self.tools.jupiter_exit_quote(mint, raw_amt, exit_test_usd)
+        trace.append(
+            {
+                "step": 4,
+                "tool": "jupiter.exit_quote",
+                "ms": int((time.time() - t4) * 1000),
                 "summary": (
                     f"${exit_test_usd:,.0f} exit → ${jup['realizable_usd']:,.2f} USDC "
                     f"(haircut {jup['haircut_pct']}%, venues: {', '.join(jup['route_venues'])})"
@@ -178,13 +236,34 @@ class SolSentinelEngine:
         )
 
         flags = rpc.get("risk_flags") or []
-        haircut = jup.get("haircut_pct") or 0.0
-        tvl = (snap.get("top_pool") or {}).get("tvl_usd", snap["total_reserve_in_usd"])
+        haircut = float(jup.get("haircut_pct") or 0.0)
+        tvl = float((snap.get("top_pool") or {}).get("tvl_usd", snap["total_reserve_in_usd"]))
+        wash_flag = bool(micro.get("wash_trade_flag"))
+        top10_pct = float(holders.get("top10_pct") or 0.0)
+        is_regulated_rwa = mint.startswith("Xs") or mint == "A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6"
+
+        # Pre-Swap Price-Guard (ALLOW / WARN / BLOCK)
+        if (
+            (not is_regulated_rwa and ("ACTIVE_MINT_AUTHORITY" in flags or "ACTIVE_FREEZE_AUTHORITY" in flags))
+            or not jup.get("quoted")
+            or haircut > 10.0
+            or tvl < 25_000
+            or wash_flag
+        ):
+            swap_guard = "BLOCK"
+        elif (is_regulated_rwa and flags) or haircut > 2.5 or top10_pct > 65.0 or tvl < 100_000:
+            swap_guard = "WARN"
+        else:
+            swap_guard = "ALLOW"
 
         if "ACTIVE_MINT_AUTHORITY" in flags or "ACTIVE_FREEZE_AUTHORITY" in flags:
             verdict = "CAUTION — ISSUER AUTHORITY ACTIVE"
             action = "VERIFY_ISSUER_OR_AVOID"
             confidence = 92
+        elif wash_flag:
+            verdict = "WASH-TRADE VOLUME ANOMALY DETECTED"
+            action = "BLOCK_WASH_RISK"
+            confidence = 90
         elif not jup.get("quoted") or haircut > 5.0 or tvl < 50_000:
             verdict = "HIGH EXIT-SLIPPAGE RISK"
             action = "REDUCE_POSITION_SIZE"
@@ -197,7 +276,9 @@ class SolSentinelEngine:
         citations = [
             f"[CG-PRICE] {snap['symbol']} = ${snap['price_usd']:.6f} (fetched {snap['fetched_at_utc']})",
             f"[CG-LIQUIDITY] Top Pool TVL = ${tvl:,.0f}, 24h Vol = ${snap['volume_24h_usd']:,.0f}",
+            f"[CG-MICROSTRUCTURE] Txns 24h = {int(micro.get('txns_24h') or 0):,}, Vol/TVL = {micro.get('vol_to_tvl', 0)}x, Wash Flag = {'YES' if wash_flag else 'NO'}",
             f"[SOL-RPC] Program = {rpc.get('program')}, Flags = {', '.join(flags) or 'CLEAN'}",
+            f"[SOL-WHALES] Top-1 Holder = {holders.get('top1_pct', 0)}%, Top-10 Holders = {top10_pct}% (RPC verified={bool(holders.get('verified'))})",
             (
                 f"[JUP-EXIT] ${exit_test_usd:,.0f} sell → ${jup['realizable_usd']:,.2f} USDC ({jup['haircut_pct']}% haircut)"
                 if jup.get("quoted")
@@ -205,17 +286,43 @@ class SolSentinelEngine:
             ),
         ]
 
+        evidence_obj = {"token": snap, "rpc_audit": rpc, "top_holders": holders, "jupiter_exit": jup}
+        attestation_sha256 = hashlib.sha256(
+            json.dumps(evidence_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        trace_lines = "\n".join(f"- Step {t['step']} `{t['tool']}` ({t['ms']} ms): {t['summary']}" for t in trace)
+        cite_lines = "\n".join(f"- {c}" for c in citations)
+        dossier_markdown = (
+            f"# SolSentinel Verified Due-Diligence Dossier: {snap['symbol']} ({snap['name']})\n\n"
+            f"- **Timestamp:** {now_utc}\n"
+            f"- **Solana Mint:** `{mint}`\n"
+            f"- **Pre-Swap Price-Guard:** **{swap_guard}**\n"
+            f"- **Verdict:** {verdict} (`{action}`, Confidence {confidence}%)\n"
+            f"- **SHA-256 Evidence Attestation:** `{attestation_sha256}`\n\n"
+            f"## Grounded Evidence Citations\n{cite_lines}\n\n"
+            f"## Tool Execution Trace\n{trace_lines}\n\n"
+            f"*Data provided by CoinGecko API & GeckoTerminal · Solana Mainnet RPC · Jupiter Aggregator.*\n"
+        )
+
         return {
             "mission": "token_due_diligence",
             "mint": mint,
             "symbol": snap["symbol"],
             "name": snap["name"],
+            "swap_guard": swap_guard,
             "verdict": verdict,
             "recommended_action": action,
             "confidence_pct": confidence,
+            "top10_whales_pct": top10_pct,
+            "wash_trade_flag": wash_flag,
+            "exit_test_usd": exit_test_usd,
+            "attestation_sha256": attestation_sha256,
+            "dossier_markdown": dossier_markdown,
             "citations": citations,
             "trace": trace,
-            "evidence": {"token": snap, "rpc_audit": rpc, "jupiter_exit": jup},
+            "evidence": evidence_obj,
         }
 
     def audit_wallet(self, wallet: str, max_tokens: int = 6) -> dict[str, Any]:
@@ -235,7 +342,6 @@ class SolSentinelEngine:
             }
         )
 
-        # Evaluate up to max_tokens holdings via CoinGecko + Jupiter
         evaluated: list[dict[str, Any]] = []
         total_paper = 0.0
         total_realizable = 0.0
@@ -266,11 +372,11 @@ class SolSentinelEngine:
                 snap = self.tools.coingecko_token_snapshot(mint)
                 paper = round(h["ui_amount"] * snap["price_usd"], 2)
                 tvl = (snap.get("top_pool") or {}).get("tvl_usd", snap["total_reserve_in_usd"])
-                jup = self.tools.jupiter_exit_quote(mint, h["raw_amount"], paper) if paper >= 5.0 else {
-                    "quoted": True,
-                    "realizable_usd": paper,
-                    "haircut_pct": 0.0,
-                }
+                jup = (
+                    self.tools.jupiter_exit_quote(mint, h["raw_amount"], paper)
+                    if paper >= 5.0
+                    else {"quoted": True, "realizable_usd": paper, "haircut_pct": 0.0}
+                )
                 real = jup["realizable_usd"] if jup.get("quoted") and jup["realizable_usd"] is not None else round(paper * 0.5, 2)
                 haircut = jup["haircut_pct"] if jup.get("quoted") and jup["haircut_pct"] is not None else 50.0
                 status = (
@@ -334,3 +440,69 @@ class SolSentinelEngine:
             "trace": trace,
             "audited_at_utc": datetime.now(timezone.utc).isoformat(),
         }
+
+    def ask_agent(self, prompt: str) -> dict[str, Any]:
+        """Deterministic zero-hallucination natural-language mission router."""
+        text = (prompt or "").strip()
+        if not text:
+            raise ValueError("Prompt cannot be empty.")
+
+        low = text.lower()
+        size_usd = _parse_usd_size(text, default=10000.0)
+        addr_match = _ADDR_SEARCH_RE.search(text)
+        extracted_addr = addr_match.group(0) if addr_match else None
+
+        # Detect known token symbols in prompt words
+        words = re.findall(r"\$?[A-Za-z0-9]{2,12}", text)
+        matched_symbol = None
+        for w in words:
+            wu = w.upper().lstrip("$")
+            if wu in KNOWN_TOKEN_MINTS and wu != "USDC":
+                matched_symbol = wu
+                break
+
+        # Route 1: Wallet Exit-Liquidity Guardian
+        if any(k in low for k in ("wallet", "portfolio", "holdings", "treasury")):
+            target_wallet = extracted_addr or DEMO_WALLETS[0]["address"]
+            res = self.audit_wallet(target_wallet)
+            reply = (
+                f"Audited Solana wallet {target_wallet[:6]}…{target_wallet[-4:]}: "
+                f"Paper MTM value is ${res['paper_value_usd']:,.2f} vs Realizable Jupiter exit value "
+                f"${res['realizable_value_usd']:,.2f} ({res['liquidity_haircut_pct']}% liquidation haircut, "
+                f"{res['traps_detected']} illiquid trap(s) detected). Verdict: {res['verdict']}."
+            )
+            return {"intent": "wallet_exit_guardian", "prompt": text, "agent_reply": reply, "payload": res}
+
+        # Route 2: Autonomous Trending Pool Patrol
+        if any(k in low for k in ("patrol", "trending", "scan", "traps", "wash")) and not matched_symbol and not extracted_addr:
+            res = self.run_patrol_cycle(max_pools=5)
+            highs = [a for a in res["alerts"] if a["severity"] == "HIGH"]
+            clean = [a for a in res["alerts"] if a["severity"] != "HIGH"]
+            reply = (
+                f"Patrolled {res['pools_scanned']} live CoinGecko Solana trending pools in {res['duration_ms']} ms: "
+                f"flagged {len(highs)} high-risk pool(s) ({', '.join(a['symbol'] + ':' + a['action'] for a in highs) or 'none'}) "
+                f"and {len(clean)} cleaner pool(s) ({', '.join(a['symbol'] for a in clean[:3]) or 'none'})."
+            )
+            return {"intent": "patrol_trending", "prompt": text, "agent_reply": reply, "payload": res}
+
+        # Route 3: Pre-Swap Price-Guard & Deep Token Due Diligence
+        query_target = extracted_addr or matched_symbol or "BONK"
+        mint = (
+            self.tools.resolve_symbol_or_mint(query_target)
+            if hasattr(self.tools, "resolve_symbol_or_mint")
+            else (query_target if is_valid_solana_address(query_target) else KNOWN_TOKEN_MINTS.get(query_target, KNOWN_TOKEN_MINTS["BONK"]))
+        )
+        if not mint:
+            mint = KNOWN_TOKEN_MINTS["BONK"]
+        res = self.investigate_token(mint, exit_test_usd=size_usd)
+        jup = res["evidence"]["jupiter_exit"]
+        jup_txt = f"{jup['haircut_pct']}% exit haircut (${jup['realizable_usd']:,.2f} USDC)" if jup.get("quoted") else "no direct USDC route"
+        reply = (
+            f"[SWAP GUARD: {res['swap_guard']}] {res['symbol']} ({res['name']}) — "
+            f"Price ${res['evidence']['token']['price_usd']:.6f}, "
+            f"Top-10 Whales {res['top10_whales_pct']}%, "
+            f"Wash-Trade Flag: {'YES' if res['wash_trade_flag'] else 'NO'}, "
+            f"${size_usd:,.0f} Jupiter exit: {jup_txt}. "
+            f"Attestation SHA-256: {res['attestation_sha256'][:12]}."
+        )
+        return {"intent": "token_due_diligence", "prompt": text, "agent_reply": reply, "payload": res}
