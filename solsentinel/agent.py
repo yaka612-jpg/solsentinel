@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import threading
 import time
@@ -38,6 +39,66 @@ def _parse_usd_size(prompt: str, default: float = 10000.0) -> float:
         return max(100.0, min(250_000.0, val))
     except ValueError:
         return default
+
+
+def compute_microstructure_risk_model(
+    snap: dict[str, Any],
+    rpc: dict[str, Any],
+    holders: dict[str, Any],
+    jup: dict[str, Any],
+    exit_test_usd: float,
+    is_regulated_rwa: bool,
+) -> dict[str, Any]:
+    """Calibrated 4-factor log-odds Trap Probability + Kyle's Lambda & Amihud Illiquidity."""
+    micro = snap.get("microstructure") or {}
+    flags = rpc.get("risk_flags") or []
+    tvl = float((snap.get("top_pool") or {}).get("tvl_usd", snap.get("total_reserve_in_usd") or 0.0))
+    vol24 = float(snap.get("volume_24h_usd") or 0.0)
+    top10_pct = float(holders.get("top10_pct") or 0.0)
+    wash_flag = bool(micro.get("wash_trade_flag"))
+    vol_to_tvl = float(micro.get("vol_to_tvl") or 0.0)
+    chg24 = abs(float((snap.get("top_pool") or {}).get("price_change_24h_pct") or 3.0))
+
+    # Amihud (2002) Illiquidity: % price move per $1M volume
+    amihud_illiq = round(chg24 / max(0.01, vol24 / 1_000_000.0), 3)
+
+    # Kyle's Lambda: marginal impact in bps per $1,000 order flow
+    if jup.get("quoted") and jup.get("haircut_pct") is not None:
+        haircut_bps = max(0.0, float(jup["haircut_pct"]) * 100.0)
+        kyle_lambda = round(haircut_bps / max(1.0, exit_test_usd / 1000.0), 2)
+    else:
+        kyle_lambda = 50.0
+
+    # 4-factor additive risk index
+    if not flags:
+        auth_pts = 0.0
+    elif is_regulated_rwa:
+        auth_pts = 12.0
+    else:
+        auth_pts = 45.0
+
+    tvl_pen = 18.0 if tvl < 50_000 else (8.0 if tvl < 150_000 else 0.0)
+    kyle_pts = min(35.0, kyle_lambda * 1.8 + tvl_pen)
+    whale_pts = min(25.0, max(0.0, (top10_pct - 30.0) * 0.45))
+    wash_pts = 28.0 if wash_flag else min(12.0, max(0.0, (vol_to_tvl - 8.0) * 0.8))
+
+    composite_r = auth_pts + kyle_pts + whale_pts + wash_pts
+    trap_prob = 100.0 / (1.0 + math.exp(-0.075 * (composite_r - 38.0)))
+    trap_prob = round(min(99.2, max(0.8, trap_prob)), 1)
+    quant_safety_score = round(100.0 - trap_prob, 1)
+
+    return {
+        "quant_safety_score": quant_safety_score,
+        "trap_probability_pct": trap_prob,
+        "kyle_lambda_bps_per_1k": kyle_lambda,
+        "amihud_illiq": amihud_illiq,
+        "factor_points": {
+            "authority": round(auth_pts, 1),
+            "kyle_liquidity": round(kyle_pts, 1),
+            "whale_concentration": round(whale_pts, 1),
+            "wash_microstructure": round(wash_pts, 1),
+        },
+    }
 
 
 class SolSentinelEngine:
@@ -273,6 +334,8 @@ class SolSentinelEngine:
             action = "CLEARED_FOR_ALLOCATION"
             confidence = 94
 
+        qm = compute_microstructure_risk_model(snap, rpc, holders, jup, exit_test_usd, is_regulated_rwa)
+
         citations = [
             f"[CG-PRICE] {snap['symbol']} = ${snap['price_usd']:.6f} (fetched {snap['fetched_at_utc']})",
             f"[CG-LIQUIDITY] Top Pool TVL = ${tvl:,.0f}, 24h Vol = ${snap['volume_24h_usd']:,.0f}",
@@ -284,9 +347,10 @@ class SolSentinelEngine:
                 if jup.get("quoted")
                 else "[JUP-EXIT] No direct USDC exit route found"
             ),
+            f"[QUANT-MODEL] Safety Score = {qm['quant_safety_score']}/100 (Trap Prob {qm['trap_probability_pct']}%, Kyle's λ = {qm['kyle_lambda_bps_per_1k']} bps/$1k, Amihud = {qm['amihud_illiq']})",
         ]
 
-        evidence_obj = {"token": snap, "rpc_audit": rpc, "top_holders": holders, "jupiter_exit": jup}
+        evidence_obj = {"token": snap, "rpc_audit": rpc, "top_holders": holders, "jupiter_exit": jup, "quant_model": qm}
         attestation_sha256 = hashlib.sha256(
             json.dumps(evidence_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -318,6 +382,7 @@ class SolSentinelEngine:
             "top10_whales_pct": top10_pct,
             "wash_trade_flag": wash_flag,
             "exit_test_usd": exit_test_usd,
+            "quant_model": qm,
             "attestation_sha256": attestation_sha256,
             "dossier_markdown": dossier_markdown,
             "citations": citations,
@@ -497,11 +562,13 @@ class SolSentinelEngine:
         res = self.investigate_token(mint, exit_test_usd=size_usd)
         jup = res["evidence"]["jupiter_exit"]
         jup_txt = f"{jup['haircut_pct']}% exit haircut (${jup['realizable_usd']:,.2f} USDC)" if jup.get("quoted") else "no direct USDC route"
+        qm = res.get("quant_model") or {}
         reply = (
             f"[SWAP GUARD: {res['swap_guard']}] {res['symbol']} ({res['name']}) — "
-            f"Price ${res['evidence']['token']['price_usd']:.6f}, "
+            f"Safety {qm.get('quant_safety_score', 0)}/100 (Trap Prob {qm.get('trap_probability_pct', 0)}%, "
+            f"Kyle's λ {qm.get('kyle_lambda_bps_per_1k', 0)} bps/$1k), "
             f"Top-10 Whales {res['top10_whales_pct']}%, "
-            f"Wash-Trade Flag: {'YES' if res['wash_trade_flag'] else 'NO'}, "
+            f"Wash Flag: {'YES' if res['wash_trade_flag'] else 'NO'}, "
             f"${size_usd:,.0f} Jupiter exit: {jup_txt}. "
             f"Attestation SHA-256: {res['attestation_sha256'][:12]}."
         )

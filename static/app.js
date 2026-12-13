@@ -107,8 +107,9 @@
 
   function renderTokenResult(d) {
     $("holdingsTableWrap").style.display = "none";
+    const qm = d.quant_model || {};
     $("missionTitle").textContent = `Token Audit — ${d.symbol} (${d.name})`;
-    $("missionSub").textContent = `Action: ${d.recommended_action} · Confidence: ${d.confidence_pct}% · Size Tested: $${Number(d.exit_test_usd || 10000).toLocaleString()}`;
+    $("missionSub").textContent = `Action: ${d.recommended_action} · Safety ${qm.quant_safety_score ?? "—"}/100 (Trap Prob ${qm.trap_probability_pct ?? "—"}%) · Size: $${Number(d.exit_test_usd || 10000).toLocaleString()}`;
     $("missionVerdict").textContent = d.verdict;
 
     const sg = d.swap_guard || "ALLOW";
@@ -126,7 +127,7 @@
     const top10 = Number(d.top10_whales_pct || 0);
     $("missionKpis").innerHTML = `
       <div class="kpi"><div class="lbl">Live Price</div><div class="val num">$${Number(d.evidence.token.price_usd).toFixed(6)}</div><div class="sub">CoinGecko Onchain</div></div>
-      <div class="kpi"><div class="lbl">Exit Haircut</div><div class="val num" style="color:var(--amber)">${jup.quoted ? jup.haircut_pct + "%" : "N/A"}</div><div class="sub">Live Jupiter Quote</div></div>
+      <div class="kpi"><div class="lbl">Exit Haircut</div><div class="val num" style="color:var(--amber)">${jup.quoted ? jup.haircut_pct + "%" : "N/A"}</div><div class="sub">Kyle's λ ${qm.kyle_lambda_bps_per_1k ?? "—"} bps/$1k</div></div>
       <div class="kpi"><div class="lbl">Top-10 Whales</div><div class="val num" style="color:${top10 > 65 ? "var(--red)" : "var(--green)"}">${top10}%</div><div class="sub">Solana RPC Holders</div></div>
       <div class="kpi"><div class="lbl">Wash / Program</div><div class="val num" style="font-size:14px;color:${d.wash_trade_flag ? "var(--red)" : "var(--cyan)"}">${d.wash_trade_flag ? "WASH FLAG" : d.evidence.rpc_audit.program}</div><div class="sub">${(d.evidence.rpc_audit.risk_flags || []).length} RPC flags</div></div>
     `;

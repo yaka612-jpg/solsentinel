@@ -118,7 +118,10 @@ class SolSentinelTests(unittest.TestCase):
             self.assertEqual(dd["top10_whales_pct"], 28.5)
             self.assertEqual(len(dd["attestation_sha256"]), 64)
             self.assertIn("SHA-256 Evidence Attestation", dd["dossier_markdown"])
-            self.assertEqual(len(dd["citations"]), 6)
+            self.assertEqual(len(dd["citations"]), 7)
+            self.assertIn("quant_model", dd)
+            self.assertGreater(dd["quant_model"]["quant_safety_score"], 50.0)
+            self.assertGreaterEqual(dd["quant_model"]["kyle_lambda_bps_per_1k"], 0.0)
 
             ask = app.engine.ask_agent("Can I safely swap $25k into BONK right now?")
             self.assertEqual(ask["intent"], "token_due_diligence")
