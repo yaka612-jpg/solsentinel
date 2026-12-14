@@ -1,5 +1,7 @@
 # SolSentinel — 24/7 Autonomous Solana On-Chain Agent & MCP Server
 
+- **Demo Video (1080p Full-HD Walkthrough):** https://youtu.be/htIW5B6baO8
+
 > **An autonomous, zero-hallucination Solana watchdog agent that patrols trending DEX pools 24/7, audits wallets for Paper Wealth vs Realizable Exit Liquidity, and exposes verified CoinGecko + Solana tools via standard MCP.**
 
 Built from scratch for the **Long Tail: AI Agents with CoinGecko Data** track (Superteam Earn × CoinGecko, Dec 2026).
