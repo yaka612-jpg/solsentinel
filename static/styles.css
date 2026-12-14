@@ -188,3 +188,33 @@ td { padding: 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.08); }
   .grid-2 { grid-template-columns: 1fr; }
   .kpi-row { grid-template-columns: 1fr; }
 }
+
+/* Friendly traffic-light AI safety card */
+.human-safety-card {
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.09);
+}
+.human-safety-card.warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+}
+.human-safety-card.danger {
+  border-color: rgba(244, 63, 94, 0.48);
+  background: rgba(244, 63, 94, 0.11);
+}
+.human-safety-head {
+  font-size: 15px;
+  font-weight: 800;
+  margin-bottom: 6px;
+  color: #f8fafc;
+}
+.human-safety-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: #e2e8f0;
+  line-height: 1.55;
+}

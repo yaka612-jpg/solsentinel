@@ -91,6 +91,18 @@
   function renderPatrolResult(d) {
     resetTokenExtras();
     $("holdingsTableWrap").style.display = "none";
+    const hsc = $("humanSafetyCard");
+    if (hsc) {
+      const highCnt = d.alerts.filter((a) => a.severity === "HIGH").length;
+      hsc.style.display = "block";
+      hsc.className = `human-safety-card ${highCnt > 0 ? "warn" : ""}`;
+      hsc.innerHTML = `
+        <div class="human-safety-head">${highCnt > 0 ? "⚠️" : "🟢"} 24/7 Patrol Finished — Checked ${d.pools_scanned} Trending Solana Pools</div>
+        <ul class="human-safety-list">
+          <li>Found <strong>${highCnt}</strong> high-risk or thin-liquidity trap alert(s) to avoid.</li>
+          <li>All live alerts are saved automatically to the 24/7 Patrol Feed (SQLite).</li>
+        </ul>`;
+    }
     $("missionTitle").textContent = `Autonomous Patrol Complete (${d.cycle_id})`;
     $("missionSub").textContent = `Scanned ${d.pools_scanned} live Solana trending pools in ${d.duration_ms} ms and persisted to SQLite.`;
     $("missionVerdict").textContent = `${d.alerts.length} ALERTS LOGGED`;
@@ -125,11 +137,39 @@
 
     const jup = d.evidence?.jupiter_exit || {};
     const top10 = Number(d.top10_whales_pct || 0);
+    const score = qm.quant_safety_score ?? 85;
+    const trapPct = qm.trap_probability_pct ?? 10;
+    const rpcFlags = d.evidence?.rpc_audit?.risk_flags || [];
+
+    const hsc = $("humanSafetyCard");
+    if (hsc) {
+      const cls = sg === "BLOCK" ? "danger" : sg === "WARN" ? "warn" : "";
+      const icon = sg === "BLOCK" ? "🔴 DO NOT SWAP — HIGH TRAP RISK" : sg === "WARN" ? "🟡 CAUTION — USE SMALL SIZE" : "🟢 SAFE TO SWAP";
+      const exitLine = jup.quoted
+        ? `Selling $${Number(d.exit_test_usd || 10000).toLocaleString()} loses only ~${jup.haircut_pct}% to slippage (Kyle's λ: ${qm.kyle_lambda_bps_per_1k ?? "—"} bps/$1k).`
+        : "Jupiter live exit route unavailable — treat liquidity with caution.";
+      const rpcLine = rpcFlags.length === 0
+        ? "Clean Solana contract: no active minting or freeze backdoors detected."
+        : `Contract warning: ${rpcFlags.length} on-chain flag(s) detected (${rpcFlags.join(", ")}).`;
+      const volLine = d.wash_trade_flag
+        ? "Warning: abnormal volume-to-liquidity spike suggests possible wash trading."
+        : `Healthy pool activity: top 10 wallets hold ${top10}% of supply and volume looks organic.`;
+      hsc.style.display = "block";
+      hsc.className = `human-safety-card ${cls}`;
+      hsc.innerHTML = `
+        <div class="human-safety-head">${icon} · Safety Score ${score}/100 (Est. Trap Risk ${trapPct}%)</div>
+        <ul class="human-safety-list">
+          <li>${exitLine}</li>
+          <li>${rpcLine}</li>
+          <li>${volLine}</li>
+        </ul>`;
+    }
+
     $("missionKpis").innerHTML = `
-      <div class="kpi"><div class="lbl">Live Price</div><div class="val num">$${Number(d.evidence.token.price_usd).toFixed(6)}</div><div class="sub">CoinGecko Onchain</div></div>
-      <div class="kpi"><div class="lbl">Exit Haircut</div><div class="val num" style="color:var(--amber)">${jup.quoted ? jup.haircut_pct + "%" : "N/A"}</div><div class="sub">Kyle's λ ${qm.kyle_lambda_bps_per_1k ?? "—"} bps/$1k</div></div>
+      <div class="kpi"><div class="lbl">Safety Score</div><div class="val num" style="color:${score >= 70 ? "var(--green)" : score >= 45 ? "var(--amber)" : "var(--red)"}">${score}/100</div><div class="sub">Trap Prob ${trapPct}%</div></div>
+      <div class="kpi"><div class="lbl">Est. Loss ($10k Sell)</div><div class="val num" style="color:var(--amber)">${jup.quoted ? jup.haircut_pct + "%" : "N/A"}</div><div class="sub">Live Jupiter Exit</div></div>
       <div class="kpi"><div class="lbl">Top-10 Whales</div><div class="val num" style="color:${top10 > 65 ? "var(--red)" : "var(--green)"}">${top10}%</div><div class="sub">Solana RPC Holders</div></div>
-      <div class="kpi"><div class="lbl">Wash / Program</div><div class="val num" style="font-size:14px;color:${d.wash_trade_flag ? "var(--red)" : "var(--cyan)"}">${d.wash_trade_flag ? "WASH FLAG" : d.evidence.rpc_audit.program}</div><div class="sub">${(d.evidence.rpc_audit.risk_flags || []).length} RPC flags</div></div>
+      <div class="kpi"><div class="lbl">Contract Check</div><div class="val num" style="font-size:14px;color:${d.wash_trade_flag ? "var(--red)" : "var(--cyan)"}">${d.wash_trade_flag ? "WASH FLAG" : d.evidence.rpc_audit.program}</div><div class="sub">${rpcFlags.length} RPC flags</div></div>
     `;
     $("citationsWrap").style.display = "block";
     $("citationsBox").innerHTML = (d.citations || []).map((c) => `<div>${c}</div>`).join("");
@@ -138,6 +178,18 @@
 
   function renderWalletResult(d) {
     resetTokenExtras();
+    const hsc = $("humanSafetyCard");
+    if (hsc) {
+      const hasTraps = Number(d.traps_detected || 0) > 0 || Number(d.liquidity_haircut_pct || 0) > 5;
+      hsc.style.display = "block";
+      hsc.className = `human-safety-card ${hasTraps ? "warn" : ""}`;
+      hsc.innerHTML = `
+        <div class="human-safety-head">${hasTraps ? "⚠️ Paper Wealth Alert" : "🟢 Healthy Realizable Wallet"} — Real Exit Value $${Number(d.realizable_value_usd).toLocaleString()}</div>
+        <ul class="human-safety-list">
+          <li>Paper balance says <strong>$${Number(d.paper_value_usd).toLocaleString()}</strong>, while live Jupiter sell quotes return <strong>$${Number(d.realizable_value_usd).toLocaleString()}</strong> (${d.liquidity_haircut_pct}% liquidity haircut).</li>
+          <li>Detected <strong>${d.traps_detected}</strong> illiquid "Paper Wealth" token trap(s) across audited holdings.</li>
+        </ul>`;
+    }
     $("missionTitle").textContent = `Wallet Exit Guardian (${d.wallet.slice(0, 6)}…${d.wallet.slice(-4)})`;
     $("missionSub").textContent = `Found ${d.total_holdings_found} balances; verified top ${d.evaluated_count} via CoinGecko + Jupiter.`;
     $("missionVerdict").textContent = d.verdict;
@@ -254,7 +306,53 @@
   $("mBonk").addEventListener("click", () => auditToken(BONK_MINT));
   $("mTslax").addEventListener("click", () => auditToken(TSLAX_MINT));
   $("mWallet").addEventListener("click", () => auditWallet(DEMO_WALLET));
+  async function callMcpTool(toolName, argsObj) {
+    $("mcpOut").textContent = `Calling live POST /mcp -> tools/call (${toolName})…`;
+    try {
+      const res = await fetch("/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: Date.now(),
+          method: "tools/call",
+          params: { name: toolName, arguments: argsObj },
+        }),
+      });
+      const d = await res.json();
+      $("mcpWrap").style.display = "block";
+      $("mcpOut").textContent = JSON.stringify(d, null, 2);
+    } catch (err) {
+      showError(err.message);
+    }
+  }
+
   $("testMcpBtn").addEventListener("click", queryMcp);
+  if ($("mcpTestBonkBtn")) {
+    $("mcpTestBonkBtn").addEventListener("click", () =>
+      callMcpTool("solana_token_due_diligence", { mint: BONK_MINT, exit_test_usd: 10000 })
+    );
+  }
+  if ($("mcpTestPatrolBtn")) {
+    $("mcpTestPatrolBtn").addEventListener("click", () =>
+      callMcpTool("solana_patrol_trending", { max_pools: 4 })
+    );
+  }
+  if ($("copyClaudeCfgBtn")) {
+    $("copyClaudeCfgBtn").addEventListener("click", async () => {
+      const cfg = JSON.stringify({
+        mcpServers: {
+          solsentinel: {
+            command: "python3",
+            args: ["/path/to/solsentinel/mcp_stdio.py"],
+          },
+        },
+      }, null, 2);
+      await navigator.clipboard.writeText(cfg);
+      $("copyClaudeCfgBtn").textContent = "Copied Config!";
+      setTimeout(() => { $("copyClaudeCfgBtn").textContent = "📋 Copy Claude Config"; }, 1600);
+    });
+  }
   $("refreshLogsBtn").addEventListener("click", refreshPatrolLogs);
   $("downloadDossierBtn").addEventListener("click", () => {
     if (!latestDossierMd) return;

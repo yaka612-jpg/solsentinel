@@ -14,9 +14,9 @@
       <span class="brand-tag">Autonomous Agent · MCP</span>
     </div>
     <nav class="nav-tabs" role="tablist">
-      <button class="nav-tab active" data-tab="missions">1. Agent Missions</button>
-      <button class="nav-tab" data-tab="patrol">2. 24/7 Patrol Feed</button>
-      <button class="nav-tab" data-tab="mcp">3. MCP Server</button>
+      <button class="nav-tab active" data-tab="missions">1. AI Safety Check</button>
+      <button class="nav-tab" data-tab="patrol">2. 24/7 Trap Alerts</button>
+      <button class="nav-tab" data-tab="mcp">3. Connect Claude / MCP</button>
     </nav>
     <div class="top-right">
       <span id="daemonStatus" class="daemon-pill">PATROL ACTIVE</span>
@@ -67,40 +67,43 @@
         </div>
 
         <div id="agentReplyBox" class="agent-reply"></div>
+        <div id="humanSafetyCard" class="human-safety-card" style="display:none;"></div>
         <div id="missionKpis" class="kpi-row"></div>
 
-        <div class="grid-2">
-          <div>
-            <div id="citationsWrap" style="margin-bottom:12px;display:none;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <div class="section-lbl">Grounded Evidence Citations</div>
-                <span id="attestHash" class="num" style="font-size:10.5px;color:var(--muted);"></span>
-              </div>
-              <div id="citationsBox" class="citation-box"></div>
-            </div>
-
-            <div id="holdingsTableWrap" style="display:none;overflow-x:auto;">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Token</th>
-                    <th>Balance</th>
-                    <th>Paper Value</th>
-                    <th>Realizable Exit</th>
-                    <th>Haircut</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody id="holdingsBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div id="traceWrap" style="display:none;">
-            <div class="section-lbl" style="color:var(--cyan);">Live Tool Execution Trace</div>
-            <div id="traceList" class="trace-list"></div>
-          </div>
+        <div id="holdingsTableWrap" style="display:none;overflow-x:auto;margin-top:10px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>Balance</th>
+                <th>Paper Value</th>
+                <th>Realizable Exit</th>
+                <th>Haircut</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="holdingsBody"></tbody>
+          </table>
         </div>
+
+        <details id="rawProofDrawer" class="drawer" style="margin-top:12px;">
+          <summary>🔬 View Raw On-Chain Proof, Kyle's Lambda Math &amp; SHA-256 Tool Trace</summary>
+          <div class="grid-2" style="margin-top:10px;">
+            <div>
+              <div id="citationsWrap" style="margin-bottom:12px;display:none;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <div class="section-lbl">Grounded Evidence Citations</div>
+                  <span id="attestHash" class="num" style="font-size:10.5px;color:var(--muted);"></span>
+                </div>
+                <div id="citationsBox" class="citation-box"></div>
+              </div>
+            </div>
+            <div id="traceWrap" style="display:none;">
+              <div class="section-lbl" style="color:var(--cyan);">Live Tool Execution Trace</div>
+              <div id="traceList" class="trace-list"></div>
+            </div>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -131,7 +134,12 @@
             <h2 class="card-title">Standard MCP Server (<code>POST /mcp</code> &amp; <code>mcp_stdio.py</code>) &amp; Solana Actions</h2>
             <div class="card-sub">Connect Claude Desktop, Cursor, or any MCP client directly to SolSentinel's 4 verified Solana + CoinGecko tools, or query <code>/actions.json</code>.</div>
           </div>
-          <button id="testMcpBtn" class="btn btn-primary">Query Live <code>tools/list</code></button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="mcpTestBonkBtn" class="btn btn-primary">▶ Test: Check BONK Safety</button>
+            <button id="mcpTestPatrolBtn" class="btn btn-cyan">▶ Test: Scan Trending Traps</button>
+            <button id="testMcpBtn" class="btn">List MCP Tools</button>
+            <button id="copyClaudeCfgBtn" class="btn">📋 Copy Claude Config</button>
+          </div>
         </div>
         <div id="mcpWrap">
           <div id="mcpOut" class="json-box" style="max-height:420px;">Loading MCP schema…</div>
