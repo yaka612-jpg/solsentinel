@@ -2,6 +2,8 @@
 
 First-hand builder lessons from shipping **[SolSentinel](https://github.com/yaka612-jpg/solsentinel)** (24/7 Solana AI Agent & MCP Server) and **[SeekerFlow](https://github.com/yaka612-jpg/seekerflow)** (Native Android Solana Seeker Wallet Sweeper).
 
+- **Live Video Walkthrough (YouTube):** https://youtu.be/8sdCUZa4rpY
+
 ---
 
 ## 1. What Breaks First on Long-Tail Solana Tokens
